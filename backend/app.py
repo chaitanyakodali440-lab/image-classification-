@@ -404,7 +404,10 @@ if __name__ == '__main__':
     host = os.environ.get('HOST', '0.0.0.0')
     print(f"AI Classification Backend starting on http://{host}:{port}")
     if not GEMINI_API_KEY:
-        print("Loading OWL-ViT & CLIP before accepting classification requests...")
-        get_detector()
-        get_clip_classifier()
+        print("Loading OWL-ViT before accepting classification requests...")
+        try:
+            get_detector()
+        except Exception as exc:
+            print(f"[AI Engine] OWL-ViT could not be loaded; other fallback engines remain available: {exc}")
+        # CLIP is loaded lazily only when its classification fallback is needed.
     app.run(host=host, port=port, debug=False)

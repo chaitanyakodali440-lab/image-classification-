@@ -25,7 +25,7 @@ except ImportError:
     pass
 
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
-GEMINI_MODEL   = 'gemini-2.0-flash'
+GEMINI_MODEL   = os.environ.get('GEMINI_MODEL', 'gemini-3.8-flash')
 
 KERAS_CACHE_DIR   = os.path.abspath(os.path.join(os.path.dirname(__file__), '.keras_cache'))
 os.environ['KERAS_HOME'] = KERAS_CACHE_DIR
@@ -39,12 +39,14 @@ OWL_VIT_PROMPTS = (
     'a bicycle',
     'a car',
     'a person',
+    'a man',
+    'a woman',
     'food',
     'a document',
     'an academic marksheet or report card',
     'a motorcycle',
 )
-OWL_VIT_CLASS_IDS = (2, 3, 4, 5, 6, 7, 8)
+OWL_VIT_CLASS_IDS = (2, 3, 4, 4, 4, 5, 6, 7, 8)
 DETECTION_LABELS = {
     1: None,
     2: 'Bicycle',
@@ -100,8 +102,12 @@ def get_detector():
                 from transformers import OwlViTForObjectDetection, OwlViTProcessor
 
                 print(f"[AI Engine] Loading OWL-ViT ({OWL_VIT_MODEL}) ...")
-                processor = OwlViTProcessor.from_pretrained(OWL_VIT_MODEL)
-                detector = OwlViTForObjectDetection.from_pretrained(OWL_VIT_MODEL)
+                try:
+                    processor = OwlViTProcessor.from_pretrained(OWL_VIT_MODEL, local_files_only=True)
+                    detector = OwlViTForObjectDetection.from_pretrained(OWL_VIT_MODEL, local_files_only=True)
+                except Exception:
+                    processor = OwlViTProcessor.from_pretrained(OWL_VIT_MODEL)
+                    detector = OwlViTForObjectDetection.from_pretrained(OWL_VIT_MODEL)
                 _processor = processor
                 _detector = detector
                 print("[AI Engine] OWL-ViT loaded successfully.")
@@ -256,7 +262,10 @@ def classify_with_gemini(image_bytes: bytes) -> dict | None:
         from google import genai
         from google.genai import types as genai_types
 
-        client = genai.Client(api_key=GEMINI_API_KEY.strip())
+        client = genai.Client(
+            api_key=GEMINI_API_KEY.strip(),
+            http_options=genai_types.HttpOptions(timeout=20000),
+        )
 
         img = Image.open(io.BytesIO(image_bytes))
         if img.mode != 'RGB':
@@ -685,7 +694,7 @@ CLIP_CANDIDATES = (
 )
 
 
-def get_clip_classifier():
+def get_clip_classifier(allow_download: bool = True):
     global _clip_model, _clip_processor
     if _clip_model is None or _clip_processor is None:
         with _clip_lock:
@@ -696,6 +705,8 @@ def get_clip_classifier():
                     _clip_processor = CLIPProcessor.from_pretrained(CLIP_MODEL, local_files_only=True)
                     _clip_model = CLIPModel.from_pretrained(CLIP_MODEL, local_files_only=True)
                 except Exception:
+                    if not allow_download:
+                        raise RuntimeError("CLIP model is not cached locally; skipping download during request.")
                     _clip_processor = CLIPProcessor.from_pretrained(CLIP_MODEL)
                     _clip_model = CLIPModel.from_pretrained(CLIP_MODEL)
                 print("[AI Engine] CLIP loaded successfully.")
@@ -706,7 +717,7 @@ def classify_with_clip(image_bytes: bytes) -> dict | None:
     """Universal zero-shot classification via CLIP across scenes, animals, vehicles, humans, food, documents."""
     try:
         import torch
-        processor, clip_model = get_clip_classifier()
+        processor, clip_model = get_clip_classifier(allow_download=False)
         img = Image.open(io.BytesIO(image_bytes)).convert('RGB')
         texts = [item[0] for item in CLIP_CANDIDATES]
         inputs = processor(text=texts, images=img, return_tensors='pt', padding=True)
